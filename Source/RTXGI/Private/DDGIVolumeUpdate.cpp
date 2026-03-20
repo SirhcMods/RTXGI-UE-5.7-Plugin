@@ -902,15 +902,15 @@ namespace DDGIVolumeUpdate
 		FGlobalIlluminationPluginDelegates::FAnyRayTracingPassEnabled& ARTPEDelegate = FGlobalIlluminationPluginDelegates::AnyRayTracingPassEnabled();
 		AnyRayTracingPassEnabledHandle = ARTPEDelegate.AddStatic(
 			[](bool& anyEnabled)
-		{
-//			const bool bCanEverRun = CVarDDGIForceRealtime.GetValueOnRenderThread()
-//#if WITH_EDITOR
-//				|| !CVarDDGIStaticInEditor.GetValueOnRenderThread()
-//#endif
-//				;
-//			anyEnabled |= bCanEverRun;
+			{
+				//			const bool bCanEverRun = CVarDDGIForceRealtime.GetValueOnRenderThread()
+				//#if WITH_EDITOR
+				//				|| !CVarDDGIStaticInEditor.GetValueOnRenderThread()
+				//#endif
+				//				;
+				//			anyEnabled |= bCanEverRun;
 				anyEnabled |= true;
-		}
+			}
 		);
 #endif // RHI_RAYTRACING
 	}
@@ -966,7 +966,7 @@ namespace DDGIVolumeUpdate
 				|| CVarDDGIStaticInEditor.GetValueOnRenderThread()
 #endif
 				;*/
-			//if (bIsValidForStatic && proxy->ComponentData.RuntimeStatic) continue;
+				//if (bIsValidForStatic && proxy->ComponentData.RuntimeStatic) continue;
 
 
 			if (View.bIsGameView && proxy->ComponentData.RuntimeStatic) continue;
@@ -1207,8 +1207,10 @@ namespace DDGIVolumeUpdate
 #if ENGINE_MAJOR_VERSION < 5
 		PassParameters->TLAS = View.RayTracingScene.RayTracingSceneSRV;
 #else
-		//PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
-		PassParameters->TLAS = View.Family->Scene->GetRenderScene()->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+		PassParameters->TLAS = View.Family->Scene->GetRenderScene()->RayTracingScene.GetLayerView(
+			ERayTracingSceneLayer::Base,
+			View.GetRayTracingSceneViewHandle()
+		);
 #endif
 		PassParameters->RadianceOutput = ProbeVisUAV;
 		PassParameters->FrameRandomSeed = GFrameNumber;
@@ -1238,28 +1240,28 @@ namespace DDGIVolumeUpdate
 			[PassParameters, &View, RayGenerationShader,
 			DispatchSize]
 			(FRHICommandListImmediate& RHICmdList)
-		{
-			if (View.MaterialRayTracingData.PipelineState)
 			{
-				// Set ray gen shader
-				FRHIRayTracingShader* RayGenShaderRHI = RayGenerationShader.GetRayTracingShader();
-				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-				SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
+				if (View.MaterialRayTracingData.PipelineState)
+				{
+					// Set ray gen shader
+					FRHIRayTracingShader* RayGenShaderRHI = RayGenerationShader.GetRayTracingShader();
+					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
+					SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
 
-				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
-				FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
-				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
+					FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+					FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
-				RHICmdList.RayTraceDispatch(
-					View.MaterialRayTracingData.PipelineState,
-					RayGenShaderRHI,
-					View.MaterialRayTracingData.ShaderBindingTable,
-					GlobalResources,
-					DispatchSize.X,
-					DispatchSize.Y
-				);
+					RHICmdList.RayTraceDispatch(
+						View.MaterialRayTracingData.PipelineState,
+						RayGenShaderRHI,
+						View.MaterialRayTracingData.ShaderBindingTable,
+						GlobalResources,
+						DispatchSize.X,
+						DispatchSize.Y
+					);
+				}
 			}
-		}
 		);
 	}
 #endif //!(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1308,8 +1310,10 @@ namespace DDGIVolumeUpdate
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 		PassParameters->NaniteRayTracing = Nanite::GetPublicGlobalRayTracingUniformBuffer();
 
-		//PassParameters->TLAS = Scene.RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
-		PassParameters->TLAS = Scene.RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+		PassParameters->TLAS = View.Family->Scene->GetRenderScene()->RayTracingScene.GetLayerView(
+			ERayTracingSceneLayer::Base,
+			View.GetRayTracingSceneViewHandle()
+		);
 		PassParameters->RadianceOutput = ProbesRadianceUAV;
 		PassParameters->FrameRandomSeed = GFrameNumber;
 		PassParameters->RayTracingLightGridUniformBuffer = View.RayTracingLightGridUniformBuffer;
@@ -1864,7 +1868,10 @@ FRHIRayTracingScene* FViewInfo::GetRayTracingSceneChecked(ERayTracingSceneLayer 
 	{
 		if (FScene* Scene = Family->Scene->GetRenderScene())
 		{
-			FRHIRayTracingScene* Result = Scene->RayTracingScene.GetRHIRayTracingScene(Layer);
+			FRHIRayTracingScene* Result = Scene->RayTracingScene.GetRHIRayTracingScene(
+				Layer,
+				GetRayTracingSceneViewHandle()
+			);
 			checkf(Result, TEXT("Ray tracing scene is expected to be created at this point."));
 			return Result;
 		}
@@ -1880,7 +1887,10 @@ FRDGBufferSRVRef FViewInfo::GetRayTracingSceneLayerViewChecked(ERayTracingSceneL
 	{
 		if (FScene* Scene = Family->Scene->GetRenderScene())
 		{
-			Result = Scene->RayTracingScene.GetLayerView(Layer);
+			Result = Scene->RayTracingScene.GetLayerView(
+				Layer,
+				GetRayTracingSceneViewHandle()
+			);
 		}
 	}
 	checkf(Result, TEXT("Ray tracing scene SRV is expected to be created at this point."));
@@ -1894,8 +1904,10 @@ FRDGBufferUAVRef FViewInfo::GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphB
 	{
 		if (FScene* Scene = Family->Scene->GetRenderScene())
 		{
-			//return Scene->RayTracingScene.GetInstanceHitCountBufferUAV(ERayTracingSceneLayer::Base, GetRayTracingSceneViewHandle());
-			return Scene->RayTracingScene.GetInstanceHitCountBufferUAV(ERayTracingSceneLayer::Base);
+			return Scene->RayTracingScene.GetInstanceHitCountBufferUAV(
+				ERayTracingSceneLayer::Base,
+				GetRayTracingSceneViewHandle()
+			);
 		}
 	}
 	return nullptr;
